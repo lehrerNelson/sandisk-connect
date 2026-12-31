@@ -1,6 +1,7 @@
 #include <CommonCrypto/CommonKeyDerivation.h>
 #include <arpa/inet.h>
 #include <ctype.h>
+#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +55,63 @@ static void envia(const char *corpo) {
     close(s);
 }
 
+static int testa_ip(const char *ip) {
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in endereco = {0};
+    struct timeval tempo = {0, 200000};
+    endereco.sin_family = AF_INET;
+    endereco.sin_port = htons(80);
+    inet_pton(AF_INET, ip, &endereco.sin_addr);
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tempo, sizeof(tempo));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tempo, sizeof(tempo));
+    int achou = 0;
+    if (connect(s, (struct sockaddr *)&endereco, sizeof(endereco)) == 0) {
+        char pedido[256];
+        char resposta[2048];
+        snprintf(pedido, sizeof(pedido), "GET /settings.xml HTTP/1.0\r\nHost: %s\r\n\r\n", ip);
+        send(s, pedido, strlen(pedido), 0);
+        int n = recv(s, resposta, sizeof(resposta) - 1, 0);
+        if (n > 0) {
+            resposta[n] = '\0';
+            achou = strstr(resposta, "sandisk") || strstr(resposta, "SanDisk") ||
+                    strstr(resposta, "myconnect");
+        }
+    }
+    close(s);
+    return achou;
+}
+
+static void procura(void) {
+    if (testa_ip("172.25.63.1")) {
+        puts("Achei: http://172.25.63.1/myconnect/");
+        return;
+    }
+    struct ifaddrs *interfaces;
+    getifaddrs(&interfaces);
+    for (struct ifaddrs *atual = interfaces; atual; atual = atual->ifa_next) {
+        if (!atual->ifa_addr || atual->ifa_addr->sa_family != AF_INET) {
+            continue;
+        }
+        struct sockaddr_in *endereco = (struct sockaddr_in *)atual->ifa_addr;
+        unsigned char *bytes = (unsigned char *)&endereco->sin_addr.s_addr;
+        if (bytes[0] == 127) {
+            continue;
+        }
+        printf("Varrendo %d.%d.%d.x ...\n", bytes[0], bytes[1], bytes[2]);
+        for (int i = 1; i < 255; i++) {
+            char ip[32];
+            snprintf(ip, sizeof(ip), "%d.%d.%d.%d", bytes[0], bytes[1], bytes[2], i);
+            if (testa_ip(ip)) {
+                printf("Achei: http://%s/myconnect/\n", ip);
+                freeifaddrs(interfaces);
+                return;
+            }
+        }
+    }
+    freeifaddrs(interfaces);
+    puts("Nao achei nesta rede.");
+}
+
 static void manual(void) {
     puts("sandisk-connect - manual");
     puts("1. Ligue o pendrive e conecte o Mac no Wi-Fi dele.");
@@ -79,6 +137,10 @@ int main(int argc, char **argv) {
     struct termios novo;
     if (argc > 1 && (strcmp(argv[1], "--manual") == 0 || strcmp(argv[1], "-m") == 0)) {
         manual();
+        return 0;
+    }
+    if (argc > 1 && (strcmp(argv[1], "--procurar") == 0 || strcmp(argv[1], "-p") == 0)) {
+        procura();
         return 0;
     }
     printf("\033[1;33mAVISO: a rede precisa ser WPA2 (ou WPA2/WPA3). "
