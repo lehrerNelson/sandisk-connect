@@ -74,6 +74,7 @@ int main(void)
     struct termios antigo;
     struct termios novo;
 
+    printf("\033[1;33mAVISO: a rede precisa ser WPA2 (ou WPA2/WPA3). WPA3 puro nao funciona.\033[0m\n");
     printf("Nome da rede: ");
     fgets(rede, sizeof(rede), stdin);
     rede[strcspn(rede, "\n")] = '\0';
